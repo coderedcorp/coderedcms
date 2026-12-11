@@ -65,6 +65,7 @@ from wagtail.contrib.forms.models import FormSubmission
 from wagtail.contrib.forms.panels import FormSubmissionsPanel
 from wagtail.coreutils import resolve_model_string
 from wagtail.fields import StreamField
+from wagtail.images import get_image_model
 from wagtail.images import get_image_model_string
 from wagtail.models import Orderable
 from wagtail.models import Page
@@ -631,6 +632,21 @@ class CoderedPage(WagtailCacheMixin, SeoMixin, Page, metaclass=CoderedPageMeta):
                 paged_children = paginator.page(pagenum)
             except (PageNotAnInteger, EmptyPage, InvalidPage):
                 paged_children = paginator.page(1)
+
+            # Load the cover images shown by the child miniviews, and their
+            # renditions, in bulk.
+            paged_children.object_list = list(paged_children.object_list)
+            models.prefetch_related_objects(
+                [
+                    child
+                    for child in paged_children.object_list
+                    if isinstance(child, CoderedPage)
+                ],
+                models.Prefetch(
+                    "cover_image",
+                    queryset=get_image_model().objects.prefetch_renditions(),
+                ),
+            )
 
             context["index_paginated"] = paged_children
             context["index_children"] = all_children

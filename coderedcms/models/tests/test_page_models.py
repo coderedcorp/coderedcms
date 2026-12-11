@@ -1,7 +1,12 @@
 from datetime import timedelta
 
+from django.db import connection
 from django.test import Client
+from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from wagtail.images import get_image_model
+from wagtail.images.tests.utils import get_test_image_file
 from wagtail.test.utils import WagtailPageTests
 
 from coderedcms.models.page_models import CoderedArticleIndexPage
@@ -184,6 +189,46 @@ class ArticlePageTestCase(ConcreteBasicPageTestCase, WagtailPageTests):
 
 class ArticleIndexPageTestCase(ConcreteBasicPageTestCase, WagtailPageTests):
     model = ArticleIndexPage
+
+    def add_articles(self, count):
+        for _ in range(count):
+            image = get_image_model().objects.create(
+                title="Cover", file=get_test_image_file()
+            )
+            article = ArticlePage(
+                title=f"Article {ArticlePage.objects.count()}",
+                cover_image=image,
+            )
+            self.basic_page.add_child(instance=article)
+
+    # Without a cache, image renditions are read from the database.
+    @override_settings(
+        CACHES={
+            "default": {
+                "BACKEND": "django.core.cache.backends.dummy.DummyCache",
+            },
+        },
+    )
+    def test_cover_images_do_not_add_queries_per_article(self):
+        """
+        Tests that listing more articles with cover images does not run more
+        queries.
+        """
+        self.basic_page.index_show_subpages = True
+        self.basic_page.save()
+        self.add_articles(1)
+        # The first request creates the image renditions.
+        self.client.get(self.basic_page.url)
+        with CaptureQueriesContext(connection) as one_article:
+            response = self.client.get(self.basic_page.url)
+        self.assertEqual(response.status_code, 200)
+        queries_for_one_article = len(one_article)
+
+        self.add_articles(9)
+        self.client.get(self.basic_page.url)
+        with self.assertNumQueries(queries_for_one_article):
+            response = self.client.get(self.basic_page.url)
+        self.assertContains(response, "card-img-top", count=10)
 
 
 class FormPageTestCase(ConcreteFormPageTestCase, WagtailPageTests):

@@ -126,6 +126,15 @@ def serve_protected_file(request, path):
     raise Http404()
 
 
+def _check_view_restrictions(request, page):
+    """
+    Raise 404 if the request does not satisfy the page's view restrictions.
+    """
+    for restriction in page.get_view_restrictions():
+        if not restriction.accept_request(request):
+            raise Http404()
+
+
 def favicon(request):
     icon = LayoutSettings.for_request(request).favicon
     if icon:
@@ -180,9 +189,11 @@ def event_generate_single_ical_for_event(request):
 
     # Get the page.
     try:
-        event = CoderedPage.objects.get(pk=event_pk).specific
+        event = CoderedPage.objects.live().get(pk=event_pk).specific
     except (CoderedPage.DoesNotExist, ValueError):
         raise Http404("Event does not exist")
+
+    _check_view_restrictions(request, event)
 
     # Generate the ical file.
     ical = Calendar()
@@ -211,9 +222,11 @@ def event_generate_recurring_ical_for_event(request):
 
     # Get the page.
     try:
-        event = CoderedPage.objects.get(pk=event_pk).specific
+        event = CoderedPage.objects.live().get(pk=event_pk).specific
     except (CoderedPage.DoesNotExist, ValueError):
         raise Http404("Event does not exist")
+
+    _check_view_restrictions(request, event)
 
     # Generate the ical file.
     ical = Calendar()
@@ -239,9 +252,11 @@ def event_generate_ical_for_calendar(request):
 
     # Get the page.
     try:
-        page = CoderedPage.objects.get(pk=page_id).specific
+        page = CoderedPage.objects.live().get(pk=page_id).specific
     except (CoderedPage.DoesNotExist, ValueError):
         raise Http404("Page does not exist")
+
+    _check_view_restrictions(request, page)
 
     # Generate the ical file.
     ical = Calendar()
@@ -286,9 +301,11 @@ def event_get_calendar_events(request):
 
     # Get the page.
     try:
-        page = CoderedPage.objects.get(pk=page_id).specific
+        page = CoderedPage.objects.live().get(pk=page_id).specific
     except (CoderedPage.DoesNotExist, ValueError):
         raise Http404("Page does not exist")
+
+    _check_view_restrictions(request, page)
 
     return JsonResponse(
         page.get_calendar_events(start=start, end=end), safe=False
